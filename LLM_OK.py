@@ -20,7 +20,7 @@ ai_clients = {
     ),
     'qwen': OpenAI(
         api_key=os.getenv('QWEN_API_KEY'),
-        base_url="https://dashscope-intl.aliyuncs.com/compatible-mode/v1"  # 默认为新加坡地域的模型 如北京改成https://dashscope.aliyuncs.com/compatible-mode/v1
+        base_url="https://dashscope.aliyuncs.com/compatible-mode/v1"  # 默认为新加坡地域的模型 如北京改成https://dashscope-intl.aliyuncs.com/compatible-mode/v1
     )
 }
 
@@ -38,8 +38,8 @@ exchange = ccxt.okx({
 TRADE_CONFIG = {
     'symbol': 'BTC/USDT:USDT',  # OKX的合约符号格式
     'leverage': 10,  # 杠杆倍数,只影响保证金不影响下单价值
-    'timeframe': '15m',  # 使用15分钟K线
-    'test_mode': False,  # 测试模式
+    'timeframe': '3m',  # 使用15分钟K线
+    'test_mode': True,  # 测试模式
     'data_points': 96,  # 24小时数据（96根15分钟K线）
     'ai_provider': 'qwen',  # AI提供商选择：'deepseek' 或 'qwen'
     'analysis_periods': {
@@ -49,8 +49,8 @@ TRADE_CONFIG = {
     },
     # 新增智能仓位参数
     'position_management': {
-        'enable_intelligent_position': False,  # 🆕 新增：是否启用智能仓位
-        'base_usdt_amount': 100,  # USDT投入下单基数
+        'enable_intelligent_position': True,  # 🆕 新增：是否启用智能仓位
+        'base_usdt_amount': 20,  # USDT投入下单基数
         'high_confidence_multiplier': 1.5,
         'medium_confidence_multiplier': 1.0,
         'low_confidence_multiplier': 0.5,
@@ -398,7 +398,7 @@ def get_market_trend(df):
 
         # 多时间框架趋势分析
         trend_short = "上涨" if current_price > df['sma_20'].iloc[-1] else "下跌"
-        trend_medium = "上涨" if current_price > df['sma_50'].iloc[-1] else "下跌"
+        trend_medium = "上涨" if current_price > df['sma_60'].iloc[-1] else "下跌"
 
         # MACD趋势
         macd_trend = "bullish" if df['macd'].iloc[-1] > df['macd_signal'].iloc[-1] else "bearish"
@@ -455,7 +455,7 @@ def get_btc_ohlcv_enhanced():
             'technical_data': {
                 'sma_5': current_data.get('sma_5', 0),
                 'sma_20': current_data.get('sma_20', 0),
-                'sma_50': current_data.get('sma_50', 0),
+                'sma_60': current_data.get('sma_60', 0),
                 'rsi': current_data.get('rsi', 0),
                 'macd': current_data.get('macd', 0),
                 'macd_signal': current_data.get('macd_signal', 0),
@@ -791,7 +791,25 @@ def execute_intelligent_trade(signal_data, price_data):
     print(f"信心程度: {signal_data['confidence']}")
     print(f"智能仓位: {position_size:.2f} 张")
     print(f"理由: {signal_data['reason']}")
+    print(f"止损: ${signal_data['stop_loss']:,.2f}")
+    print(f"止盈: ${signal_data['take_profit']:,.2f}")
     print(f"当前持仓: {current_position}")
+
+    # 止盈止损
+    stopAndTakeProfit = {
+        # 止损设置
+        'stopLoss': {
+            'triggerPrice': signal_data['stop_loss'],   # 止损触发价格
+            'price': signal_data['stop_loss'],          # 止损执行价格
+            'type': 'market'                            # 限价单，也可以用 'market'
+        },
+        # 止盈设置
+        # 'takeProfit': {
+        #     'triggerPrice': signal_data['take_profit'], # 止盈触发价格
+        #     'price': signal_data['take_profit'],        # 止盈执行价格
+        #     'type': 'market'                            # 限价单，也可以用 'market'
+        # }
+    }
 
     # 风险管理
     if signal_data['confidence'] == 'LOW' and not TRADE_CONFIG['test_mode']:
@@ -814,7 +832,7 @@ def execute_intelligent_trade(signal_data, price_data):
                         TRADE_CONFIG['symbol'],
                         'buy',
                         current_position['size'],
-                        params={'reduceOnly': True, 'tag': 'a2983740598bBCDE'}
+                        params={'reduceOnly': True }
                     )
                     time.sleep(1)
                     # 开多仓
@@ -822,7 +840,7 @@ def execute_intelligent_trade(signal_data, price_data):
                         TRADE_CONFIG['symbol'],
                         'buy',
                         position_size,
-                        params={'tag': 'a2983740598bBCDE'}
+                        params=stopAndTakeProfit
                     )
                 else:
                     print("⚠️ 检测到空头持仓但数量为0，直接开多仓")
@@ -830,7 +848,7 @@ def execute_intelligent_trade(signal_data, price_data):
                         TRADE_CONFIG['symbol'],
                         'buy',
                         position_size,
-                        params={'tag': 'a2983740598bBCDE'}
+                        params=stopAndTakeProfit
                     )
 
             elif current_position and current_position['side'] == 'long':
@@ -847,7 +865,7 @@ def execute_intelligent_trade(signal_data, price_data):
                             TRADE_CONFIG['symbol'],
                             'buy',
                             add_size,
-                            params={'tag': 'a2983740598bBCDE'}
+                            params=stopAndTakeProfit
                         )
                     else:
                         # 减仓
@@ -858,7 +876,7 @@ def execute_intelligent_trade(signal_data, price_data):
                             TRADE_CONFIG['symbol'],
                             'sell',
                             reduce_size,
-                            params={'reduceOnly': True, 'tag': 'a2983740598bBCDE'}
+                            params={'reduceOnly': True }
                         )
                 else:
                     print(
@@ -870,7 +888,7 @@ def execute_intelligent_trade(signal_data, price_data):
                     TRADE_CONFIG['symbol'],
                     'buy',
                     position_size,
-                    params={'tag': 'a2983740598bBCDE'}
+                    params=stopAndTakeProfit
                 )
 
         elif signal_data['signal'] == 'SELL':
@@ -883,7 +901,7 @@ def execute_intelligent_trade(signal_data, price_data):
                         TRADE_CONFIG['symbol'],
                         'sell',
                         current_position['size'],
-                        params={'reduceOnly': True, 'tag': 'a2983740598bBCDE'}
+                        params={'reduceOnly': True }
                     )
                     time.sleep(1)
                     # 开空仓
@@ -891,7 +909,7 @@ def execute_intelligent_trade(signal_data, price_data):
                         TRADE_CONFIG['symbol'],
                         'sell',
                         position_size,
-                        params={'tag': 'a2983740598bBCDE'}
+                        params=stopAndTakeProfit
                     )
                 else:
                     print("⚠️ 检测到多头持仓但数量为0，直接开空仓")
@@ -899,7 +917,7 @@ def execute_intelligent_trade(signal_data, price_data):
                         TRADE_CONFIG['symbol'],
                         'sell',
                         position_size,
-                        params={'tag': 'a2983740598bBCDE'}
+                        params=stopAndTakeProfit
                     )
 
             elif current_position and current_position['side'] == 'short':
@@ -916,7 +934,7 @@ def execute_intelligent_trade(signal_data, price_data):
                             TRADE_CONFIG['symbol'],
                             'sell',
                             add_size,
-                            params={'tag': 'a2983740598bBCDE'}
+                            params=stopAndTakeProfit
                         )
                     else:
                         # 减仓
@@ -927,7 +945,7 @@ def execute_intelligent_trade(signal_data, price_data):
                             TRADE_CONFIG['symbol'],
                             'buy',
                             reduce_size,
-                            params={'reduceOnly': True, 'tag': 'a2983740598bBCDE'}
+                            params={'reduceOnly': True }
                         )
                 else:
                     print(
@@ -939,7 +957,7 @@ def execute_intelligent_trade(signal_data, price_data):
                     TRADE_CONFIG['symbol'],
                     'sell',
                     position_size,
-                    params={'tag': 'a2983740598bBCDE'}
+                    params=stopAndTakeProfit
                 )
 
         elif signal_data['signal'] == 'HOLD':
@@ -963,14 +981,14 @@ def execute_intelligent_trade(signal_data, price_data):
                         TRADE_CONFIG['symbol'],
                         'buy',
                         position_size,
-                        params={'tag': 'a2983740598bBCDE'}
+                        params={}
                     )
                 elif signal_data['signal'] == 'SELL':
                     exchange.create_market_order(
                         TRADE_CONFIG['symbol'],
                         'sell',
                         position_size,
-                        params={'tag': 'a2983740598bBCDE'}
+                        params={}
                     )
                 print("直接开仓成功")
             except Exception as e2:
@@ -1000,14 +1018,14 @@ def analyze_with_deepseek_with_retry(price_data, max_retries=2):
     return create_fallback_signal(price_data)
 
 
-def wait_for_next_period():
-    """等待到下一个15分钟整点"""
+def wait_for_next_period(wait_interval_minute=15):
+    """等待到下一个指定分钟整点"""
     now = datetime.now()
     current_minute = now.minute
     current_second = now.second
 
     # 计算下一个整点时间（00, 15, 30, 45分钟）
-    next_period_minute = ((current_minute // 15) + 1) * 15
+    next_period_minute = ((current_minute // wait_interval_minute) + 1) * wait_interval_minute
     if next_period_minute == 60:
         next_period_minute = 0
 
@@ -1031,9 +1049,9 @@ def wait_for_next_period():
     return seconds_to_wait
 
 
-def trading_bot():
+def trading_bot(wait_interval_minute=15):
     # 等待到整点再执行
-    wait_seconds = wait_for_next_period()
+    wait_seconds = wait_for_next_period(wait_interval_minute)
     if wait_seconds > 0:
         time.sleep(wait_seconds)
 
@@ -1051,7 +1069,7 @@ def trading_bot():
     print(f"数据周期: {TRADE_CONFIG['timeframe']}")
     print(f"价格变化: {price_data['price_change']:+.2f}%")
 
-    # 2. 使用DeepSeek分析（带重试）
+    # 2. 使用LLM分析（带重试）
     signal_data = analyze_with_deepseek_with_retry(price_data)
 
     if signal_data.get('is_fallback', False):
@@ -1079,15 +1097,21 @@ def main():
         print("交易所初始化失败，程序退出")
         return
 
-    print("执行频率: 每15分钟整点执行")
+    wait_interval_minute = 3
+    print(f"执行频率: 每{wait_interval_minute}分钟整点执行")
 
-    # 循环执行（不使用schedule）
-    while True:
-        trading_bot()  # 函数内部会自己等待整点
-
-        # 执行完后等待一段时间再检查（避免频繁循环）
-        time.sleep(60)  # 每分钟检查一次
-
+    try:
+        # 循环执行（不使用schedule）
+        while True:
+            # 函数内部会自己等待整点
+            trading_bot(wait_interval_minute)  
+            # 执行完后等待一段时间再检查（避免频繁循环）
+            time.sleep(60)  # 每分钟检查一次
+    except KeyboardInterrupt:
+        print("程序已停止。")
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("程序已停止。")
